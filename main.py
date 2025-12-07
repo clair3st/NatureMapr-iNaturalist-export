@@ -11,16 +11,18 @@ from pyinaturalist import delete_observation # in case we need to delete an obse
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from urllib3.exceptions import ProtocolError
+from dotenv import load_dotenv
 
 # Path to your CSV file
-file_path = "NatureMapr-obs.csv"
+file_path = "data_files/inaturalist_test.csv"
 
 # Read CSV into a DataFrame
 df = pd.read_csv(file_path)
 
 # iNaturalist API token from environment variable
 # Set with: export INAT_TOKEN=your_token_here
-token = os.getenv('INAT_TOKEN')
+load_dotenv()
+token = os.environ.get('INAT_TOKEN')
 if not token:
     raise RuntimeError("Environment variable INAT_TOKEN is not set. See README for setup.")
 
@@ -139,18 +141,25 @@ def make_observation_params(row):
     temp_files = []  # Track temporary files for cleanup
     audio = []
 
-    for i in range(1,6):
-        value = row['Image'+str(i)]
-        if pd.isnull(value):   # stop if value is nan, none, or empty
-            break
+    # for i in range(1,6):
+    #     value = row['Image'+str(i)]
+    #     if pd.isnull(value):   # stop if value is nan, none, or empty
+    #         break
         
-        try:
-            file_path = download_file(value, tmp_attachments_dir, default_ext='.jpg')
-            photos.append(file_path)
-            temp_files.append(file_path)
-        except Exception as e:
-            print(f"Warning: Could not download image {value}: {e}")
+    #     try:
+    #         file_path = download_file(value, tmp_attachments_dir, default_ext='.jpg')
+    #         photos.append(file_path)
+    #         temp_files.append(file_path)
+    #     except Exception as e:
+    #         print(f"Warning: Could not download image {value}: {e}")
             # Skip this image if download fails
+
+    for i in range(1,6):
+        file_url = row['Image'+str(i)]
+        if pd.isnull(file_url):
+            break
+        else:
+            photos.append(file_url)
 
     if not pd.isnull(row['Audio']):
         try:
@@ -172,7 +181,7 @@ def make_observation_params(row):
           'description': '' if pd.isnull(row['Description Public']) else row['Description Public'],
           'observation_fields': {},
           'tag_list': 'NatureMapr, claire_import',
-          # 'dry_run': True,
+        #   'dry_run': True,
           'photos': photos,
           'sounds': audio
     }
@@ -246,14 +255,16 @@ for index, row in df.iterrows():
     # Prepare the parameters for creating an observation with the iNaturalist API
     params, temp_files = make_observation_params(row)
     params['access_token'] = token
+    print(params)
 
-    try:
-        r = create_observation_with_retry(params)
-        new_observation_id = r['id']
-        print("Created new iNaturalist observation, id: {}".format(new_observation_id))
-    except Exception as e:
-        print(f"Error creating observation for row {index}: {e}")
-        continue
-    finally:
-        cleanup_temp_files(temp_files)
+    # try:
+    r = create_observation_with_retry(params)
+    new_observation_id = r['id']
+    print("Created new iNaturalist observation, id: {}, count: {}".format(new_observation_id, index))
+    break 
+    # except Exception as e:
+    #     print(f"Error creating observation for row {index}: {e}")
+    #     continue
+    # finally:
+    #     cleanup_temp_files(temp_files)
 
