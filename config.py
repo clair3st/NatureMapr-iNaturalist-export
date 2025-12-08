@@ -33,3 +33,6 @@ OBS_FIELD_IDS = {
 # Default tags
 DEFAULT_TAGS = 'NatureMapr, claire_import'
 
+# Rate limiting - iNaturalist API requirement: 1 request per second
+API_RATE_LIMIT_SECONDS = 1.0  # Minimum seconds between API requests
+
