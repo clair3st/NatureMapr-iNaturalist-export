@@ -1,11 +1,13 @@
 """iNaturalist API interaction functions."""
 
 import time
+import json
 import requests
 from urllib3.exceptions import ProtocolError
 from pyinaturalist import create_observation, delete_observation
 
 from config import INAT_TOKEN
+from print_helpers import print_dry_run_params
 
 
 def create_observation_with_retry(params, max_retries=3, dry_run=False):
@@ -27,6 +29,8 @@ def create_observation_with_retry(params, max_retries=3, dry_run=False):
     for attempt in range(max_retries):
         try:
             r = create_observation(**params)
+            if dry_run:
+                print_dry_run_params(params)
             return r
         except (requests.exceptions.Timeout, 
                 requests.exceptions.ConnectionError,
@@ -56,10 +60,21 @@ def delete_observations(observation_ids):
     Returns:
         Tuple of (success_count, fail_count)
     """
+    from config import API_RATE_LIMIT_SECONDS
+    
     delete_success = 0
     delete_fail = 0
+    last_request_time = 0
 
     for oid in observation_ids:
+        # Rate limiting: ensure at least API_RATE_LIMIT_SECONDS between requests
+        current_time = time.time()
+        time_since_last_request = current_time - last_request_time
+        if time_since_last_request < API_RATE_LIMIT_SECONDS:
+            sleep_time = API_RATE_LIMIT_SECONDS - time_since_last_request
+            time.sleep(sleep_time)
+        last_request_time = time.time()
+        
         try:
             resp = delete_observation(
                 observation_id=int(oid),
