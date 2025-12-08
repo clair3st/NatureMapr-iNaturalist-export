@@ -61,7 +61,10 @@ def download_media(row):
 
     # Download images
     for i in range(1, 6):
-        value = row['Image' + str(i)]
+        image_key = 'Image' + str(i)
+        if image_key not in row:
+            break
+        value = row[image_key]
         if pd.isnull(value):
             break
         
