@@ -3,3 +3,4 @@
 /data_files
 .DS_Store
 .env
+__pycache__/
