@@ -1,0 +1,71 @@
+"""iNaturalist API interaction functions."""
+
+import time
+import requests
+from urllib3.exceptions import ProtocolError
+from pyinaturalist import create_observation, delete_observation
+
+from config import INAT_TOKEN
+
+
+def create_observation_with_retry(params, max_retries=3):
+    """
+    Create an observation with retry logic for timeout errors.
+    
+    Args:
+        params: Parameters for creating the observation
+        max_retries: Maximum number of retry attempts (default: 3)
+    
+    Returns:
+        Response from create_observation
+    """
+    for attempt in range(max_retries):
+        try:
+            r = create_observation(**params)
+            return r
+        except (requests.exceptions.Timeout, 
+                requests.exceptions.ConnectionError,
+                ProtocolError,
+                TimeoutError) as e:
+            if attempt < max_retries - 1:
+                wait_time = 2 ** attempt  # Exponential backoff
+                print(f"Upload timeout/error, retrying in {wait_time} seconds... (attempt {attempt + 1}/{max_retries})")
+                time.sleep(wait_time)
+            else:
+                raise Exception(f"Failed to create observation after {max_retries} attempts: {e}")
+        except Exception as e:
+            # For other errors, don't retry
+            raise
+
+
+def delete_observations(observation_ids):
+    """
+    Delete one or more observations from iNaturalist.
+    
+    Args:
+        observation_ids: List of observation IDs to delete
+    
+    Returns:
+        Tuple of (success_count, fail_count)
+    """
+    delete_success = 0
+    delete_fail = 0
+
+    for oid in observation_ids:
+        try:
+            resp = delete_observation(
+                observation_id=int(oid),
+                access_token=INAT_TOKEN
+            )
+            if resp.get("id"):
+                print(f"Deleted observation {oid}")
+                delete_success += 1
+            else:
+                print(f"Failed to delete observation {oid}")
+                delete_fail += 1
+        except Exception as e:
+            print(f"Error deleting {oid}: {e}")
+            delete_fail += 1
+
+    return delete_success, delete_fail
+
