@@ -88,24 +88,20 @@ def main():
 
     created_count = 0
     failed_count = 0
-    skipped_count = 0
 
     # Process rows with progress bar
     for csv_index, row in tqdm(df.iterrows(), total=total_rows, desc="Importing observations"):
         params, temp_files = make_observation_params(row)
         params["access_token"] = INAT_TOKEN
 
-        if dry_run:
-            print(f"[Dry run] Would create observation for CSV row {csv_index}")
-            skipped_count += 1
-            cleanup_temp_files(temp_files)
-            continue
-
         try:
-            r = create_observation_with_retry(params)
+            r = create_observation_with_retry(params, dry_run=dry_run)
             new_id = r["id"]
             created_count += 1
-            print(f"Created iNat observation {new_id} (CSV row {csv_index})")
+            if dry_run:
+                print(f"[Dry run] Would create observation for CSV row {csv_index} (simulated ID: {new_id})")
+            else:
+                print(f"Created iNat observation {new_id} (CSV row {csv_index})")
 
         except Exception as e:
             failed_count += 1
@@ -117,8 +113,10 @@ def main():
     # Summary
     print("\n=== IMPORT SUMMARY ===")
     print(f"Total rows considered: {total_rows}")
-    print(f"Successfully created:  {created_count}")
-    print(f"Dry-run skipped:       {skipped_count}")
+    if dry_run:
+        print(f"Dry-run processed:     {created_count}")
+    else:
+        print(f"Successfully created:  {created_count}")
     print(f"Failed:                {failed_count}")
     print("======================\n")
 
