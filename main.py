@@ -1,12 +1,18 @@
 """Main entry point for NatureMapr to iNaturalist importer."""
 
 import argparse
+import time
 import pandas as pd
 from tqdm import tqdm
-from config import INAT_TOKEN
+from config import INAT_TOKEN, API_RATE_LIMIT_SECONDS
 from observation_builder import make_observation_params
 from inat_api import create_observation_with_retry, delete_observations
 from utils import cleanup_temp_files
+from print_helpers import (
+    print_delete_summary,
+    print_import_start, print_import_summary,
+    print_observation_created
+)
 
 
 def parse_args():
@@ -60,12 +66,7 @@ def main():
         print(f"Deleting {len(ids)} observation(s): {ids}")
 
         delete_success, delete_fail = delete_observations(ids)
-
-        print("\n=== DELETE SUMMARY ===")
-        print(f"Total attempted: {len(ids)}")
-        print(f"Deleted:         {delete_success}")
-        print(f"Failed:          {delete_fail}")
-        print("======================\n")
+        print_delete_summary(len(ids), delete_success, delete_fail)
         return
 
     dry_run = args.dry_run
@@ -81,27 +82,31 @@ def main():
         df = df.iloc[:args.limit]
 
     total_rows = len(df)
-
-    print(f"Dry run: {dry_run}")
-    print(f"Rows to process: {total_rows}")
-    print(f"Starting at row: {args.resume}")
+    print_import_start(dry_run, total_rows, args.resume)
 
     created_count = 0
     failed_count = 0
+    last_request_time = 0  # Track time of last API request for rate limiting
 
     # Process rows with progress bar
     for csv_index, row in tqdm(df.iterrows(), total=total_rows, desc="Importing observations"):
         params, temp_files = make_observation_params(row)
         params["access_token"] = INAT_TOKEN
 
+        # Rate limiting: ensure at least API_RATE_LIMIT_SECONDS between requests
+        if not dry_run:
+            current_time = time.time()
+            time_since_last_request = current_time - last_request_time
+            if time_since_last_request < API_RATE_LIMIT_SECONDS:
+                sleep_time = API_RATE_LIMIT_SECONDS - time_since_last_request
+                time.sleep(sleep_time)
+            last_request_time = time.time()
+
         try:
             r = create_observation_with_retry(params, dry_run=dry_run)
             new_id = r["id"]
             created_count += 1
-            if dry_run:
-                print(f"[Dry run] Would create observation for CSV row {csv_index} (simulated ID: {new_id})")
-            else:
-                print(f"Created iNat observation {new_id} (CSV row {csv_index})")
+            print_observation_created(new_id, csv_index, dry_run)
 
         except Exception as e:
             failed_count += 1
@@ -111,14 +116,7 @@ def main():
             cleanup_temp_files(temp_files)
 
     # Summary
-    print("\n=== IMPORT SUMMARY ===")
-    print(f"Total rows considered: {total_rows}")
-    if dry_run:
-        print(f"Dry-run processed:     {created_count}")
-    else:
-        print(f"Successfully created:  {created_count}")
-    print(f"Failed:                {failed_count}")
-    print("======================\n")
+    print_import_summary(total_rows, created_count, failed_count, dry_run)
 
 
 if __name__ == "__main__":
