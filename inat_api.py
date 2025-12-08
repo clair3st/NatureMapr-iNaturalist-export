@@ -8,17 +8,22 @@ from pyinaturalist import create_observation, delete_observation
 from config import INAT_TOKEN
 
 
-def create_observation_with_retry(params, max_retries=3):
+def create_observation_with_retry(params, max_retries=3, dry_run=False):
     """
     Create an observation with retry logic for timeout errors.
     
     Args:
         params: Parameters for creating the observation
         max_retries: Maximum number of retry attempts (default: 3)
+        dry_run: If True, use pyinaturalist's built-in dry_run mode (default: False)
     
     Returns:
         Response from create_observation
     """
+    # Add dry_run to params if specified
+    if dry_run:
+        params['dry_run'] = True
+    
     for attempt in range(max_retries):
         try:
             r = create_observation(**params)
@@ -27,6 +32,9 @@ def create_observation_with_retry(params, max_retries=3):
                 requests.exceptions.ConnectionError,
                 ProtocolError,
                 TimeoutError) as e:
+            # Don't retry on timeout errors in dry_run mode
+            if dry_run:
+                raise
             if attempt < max_retries - 1:
                 wait_time = 2 ** attempt  # Exponential backoff
                 print(f"Upload timeout/error, retrying in {wait_time} seconds... (attempt {attempt + 1}/{max_retries})")
