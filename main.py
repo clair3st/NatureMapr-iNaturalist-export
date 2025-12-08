@@ -7,28 +7,67 @@ from urllib.parse import urlparse
 from datetime import datetime, timezone
 import zoneinfo
 from pyinaturalist import create_observation
-from pyinaturalist import delete_observation # in case we need to delete an observation
+from pyinaturalist import delete_observation  # in case we need to delete an observation
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from urllib3.exceptions import ProtocolError
 from dotenv import load_dotenv
+import argparse
+from tqdm import tqdm
 
-# Path to your CSV file
-file_path = "data_files/inaturalist_test.csv"
 
-# Read CSV into a DataFrame
-df = pd.read_csv(file_path)
-
-# iNaturalist API token from environment variable
-# Set with: export INAT_TOKEN=your_token_here
+# ------------------------------
+# ENV + PATH SETUP
+# ------------------------------
 load_dotenv()
 token = os.environ.get('INAT_TOKEN')
 if not token:
     raise RuntimeError("Environment variable INAT_TOKEN is not set. See README for setup.")
 
-# Create tmp_attachments folder if it doesn't exist
 tmp_attachments_dir = "tmp_attachments"
 os.makedirs(tmp_attachments_dir, exist_ok=True)
+
+def parse_args():
+    """
+    command line arguments
+    """
+    parser = argparse.ArgumentParser(
+        description="Import a NatureMapr CSV into iNaturalist."
+    )
+
+    parser.add_argument(
+        "--csv",
+        required=True,
+        help="Path to the NatureMapr CSV export file."
+    )
+
+    parser.add_argument(
+        "-n", "--dry-run",
+        action="store_true",
+        help="Do not upload anything; print what would happen."
+    )
+
+    parser.add_argument(
+        "--delete",
+        type=str,
+        help="Comma-separated list of observation IDs to delete from iNaturalist."
+    )
+
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Only process the first N rows."
+    )
+
+    parser.add_argument(
+        "--resume",
+        type=int,
+        default=0,
+        help="Start processing at row N (0-based)."
+    )
+
+    return parser.parse_args()
 
 def download_file(url, download_dir=None, default_ext='.jpg', max_retries=3, timeout=60):
     """
@@ -141,18 +180,18 @@ def make_observation_params(row):
     temp_files = []  # Track temporary files for cleanup
     audio = []
 
-    # for i in range(1,6):
-    #     value = row['Image'+str(i)]
-    #     if pd.isnull(value):   # stop if value is nan, none, or empty
-    #         break
+    for i in range(1,6):
+        value = row['Image'+str(i)]
+        if pd.isnull(value):   # stop if value is nan, none, or empty
+            break
         
-    #     try:
-    #         file_path = download_file(value, tmp_attachments_dir, default_ext='.jpg')
-    #         photos.append(file_path)
-    #         temp_files.append(file_path)
-    #     except Exception as e:
-    #         print(f"Warning: Could not download image {value}: {e}")
-            # Skip this image if download fails
+        try:
+            file_path = download_file(value, tmp_attachments_dir, default_ext='.jpg')
+            photos.append(file_path)
+            temp_files.append(file_path)
+        except Exception as e:
+            print(f"Warning: Could not download image {value}: {e}")
+            Skip this image if download fails
 
     for i in range(1,6):
         file_url = row['Image'+str(i)]
@@ -181,7 +220,6 @@ def make_observation_params(row):
           'description': '' if pd.isnull(row['Description Public']) else row['Description Public'],
           'observation_fields': {},
           'tag_list': 'NatureMapr, claire_import',
-        #   'dry_run': True,
           'photos': photos,
           'sounds': audio
     }
@@ -222,6 +260,7 @@ def cleanup_temp_files(temp_files):
     except Exception as e:
       print(f"Warning: Could not delete temporary file {temp_file}: {e}")
 
+
 def create_observation_with_retry(params, max_retries=3):
     """
     Create an observation with retry logic for timeout errors.
@@ -251,20 +290,95 @@ def create_observation_with_retry(params, max_retries=3):
             # For other errors, don't retry
             raise
 
-for index, row in df.iterrows():
-    # Prepare the parameters for creating an observation with the iNaturalist API
-    params, temp_files = make_observation_params(row)
-    params['access_token'] = token
-    print(params)
 
-    # try:
-    r = create_observation_with_retry(params)
-    new_observation_id = r['id']
-    print("Created new iNaturalist observation, id: {}, count: {}".format(new_observation_id, index))
-    break 
-    # except Exception as e:
-    #     print(f"Error creating observation for row {index}: {e}")
-    #     continue
-    # finally:
-    #     cleanup_temp_files(temp_files)
+# ------------------------------
+# MAIN PROGRAM
+# ------------------------------
+if __name__ == "__main__":
+    args = parse_args()
 
+    if args.delete:
+        ids = [x.strip() for x in args.delete.split(",") if x.strip()]
+        print(f"Deleting {len(ids)} observation(s): {ids}")
+
+        delete_success = 0
+        delete_fail = 0
+
+        for oid in ids:
+            try:
+                resp = delete_observation(
+                    observation_id=int(oid),
+                    access_token=token
+                )
+                if resp.get("id"):
+                    print(f"Deleted observation {oid}")
+                    delete_success += 1
+                else:
+                    print(f"Failed to delete observation {oid}")
+                    delete_fail += 1
+            except Exception as e:
+                print(f"Error deleting {oid}: {e}")
+                delete_fail += 1
+
+        print("\n=== DELETE SUMMARY ===")
+        print(f"Total attempted: {len(ids)}")
+        print(f"Deleted:         {delete_success}")
+        print(f"Failed:          {delete_fail}")
+        print("======================\n")
+        exit(0)
+
+    dry_run = args.dry_run
+
+    # Load CSV
+    df = pd.read_csv(args.csv)
+
+    # Apply resume + limit
+    if args.resume > 0:
+        df = df.iloc[args.resume:]
+
+    if args.limit is not None:
+        df = df.iloc[:args.limit]
+
+    total_rows = len(df)
+
+    print(f"Dry run: {dry_run}")
+    print(f"Rows to process: {total_rows}")
+    print(f"Starting at row: {args.resume}")
+
+    created_count = 0
+    failed_count = 0
+    skipped_count = 0
+
+    # Progress bar
+    for local_index, (csv_index, row) in enumerate(
+        tqdm(df.iterrows(), total=total_rows, desc="Importing observations")
+    ):
+        params, temp_files = make_observation_params(row)
+        params["access_token"] = token
+
+        if dry_run:
+            print(f"[Dry run] Would create observation for CSV row {csv_index}")
+            skipped_count += 1
+            cleanup_temp_files(temp_files)
+            continue
+
+        try:
+            r = create_observation_with_retry(params)
+            new_id = r["id"]
+            created_count += 1
+            print(f"Created iNat observation {new_id} (CSV row {csv_index})")
+
+        except Exception as e:
+            failed_count += 1
+            print(f"ERROR creating observation for CSV row {csv_index}: {e}")
+
+        finally:
+            cleanup_temp_files(temp_files)
+
+    # Summary
+    print("\n=== IMPORT SUMMARY ===")
+    print(f"Total rows considered: {total_rows}")
+    print(f"Successfully created:  {created_count}")
+    print(f"Dry-run skipped:       {skipped_count}")
+    print(f"Failed:                {failed_count}")
+    print("======================\n")
