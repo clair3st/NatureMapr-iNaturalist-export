@@ -19,25 +19,10 @@ def parse_datetime(date_str, time_str):
     Returns:
         datetime object in UTC
     """
-    combined = "{} {}".format(date_str, time_str)
-    
-    formats = [
-        "%m/%d/%y %I:%M %p",  # 12-hour format (with AM/PM)
-        "%m/%d/%y %H:%M",
-        "%m/%d/%y %H:%M %p"    # 24-hour format with AM/PM
-    ]
+    clean_time = time_str[:-3]
+    combined = "{} {}".format(date_str, clean_time)
 
-    dt_utc = None
-    for fmt in formats:
-        try:
-            dt_utc = datetime.strptime(combined, fmt)
-            break
-        except ValueError:
-            continue
-
-    if dt_utc is None:
-        raise ValueError(f"Date format not recognized: {combined}")
-    
+    dt_utc = datetime.strptime(combined, "%d/%m/%Y %H:%M")    
     dt_utc = dt_utc.replace(tzinfo=timezone.utc)
     local_zone = zoneinfo.ZoneInfo(OBSERVATION_TIMEZONE)
     dt_local = dt_utc.astimezone(local_zone)
@@ -122,6 +107,9 @@ def build_observation_fields(row):
 
     if not pd.isnull(row.get('Gender')):
         fields[OBS_FIELD_IDS['gender']] = row['Gender']
+    
+    if not pd.isnull(row.get('Depth of sighting')):
+        fields[OBS_FIELD_IDS['depth']] = str(row['Depth of sighting'])
 
     return fields
 

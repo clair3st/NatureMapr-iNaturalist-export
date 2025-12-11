@@ -28,6 +28,7 @@ OBS_FIELD_IDS = {
     'plant_height': 779,
     'flower_size': 779,
     'gender': 41,
+    'depth': 143
 }
 
 # Default tags
