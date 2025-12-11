@@ -91,6 +91,13 @@ def main():
     # Process rows with progress bar
     for csv_index, row in tqdm(df.iterrows(), total=total_rows, desc="Importing observations"):
         params, temp_files = make_observation_params(row)
+
+        # Skip if no photos and no audio
+        if not params.get('photos') and not params.get('sounds'):
+            print(f"Skipping CSV row {csv_index}: No photos or audio")
+            cleanup_temp_files(temp_files)
+            continue
+        
         params["access_token"] = INAT_TOKEN
 
         # Rate limiting: ensure at least API_RATE_LIMIT_SECONDS between requests
