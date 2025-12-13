@@ -45,6 +45,16 @@ def create_observation_with_retry(params, max_retries=3, dry_run=False):
                 time.sleep(wait_time)
             else:
                 raise Exception(f"Failed to create observation after {max_retries} attempts: {e}")
+        except requests.exceptions.HTTPError as e:
+            # For HTTP errors (like 422), provide detailed error information
+            error_msg = str(e)
+            if hasattr(e, 'response') and e.response is not None:
+                try:
+                    error_detail = e.response.json()
+                    error_msg += f"\nResponse details: {json.dumps(error_detail, indent=2)}"
+                except (ValueError, AttributeError):
+                    error_msg += f"\nResponse text: {e.response.text[:500]}"
+            raise Exception(f"HTTP error creating observation: {error_msg}")
         except Exception as e:
             # For other errors, don't retry
             raise
